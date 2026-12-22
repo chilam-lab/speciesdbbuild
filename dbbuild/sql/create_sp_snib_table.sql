@@ -29,35 +29,39 @@ BEGIN
     END IF;
 END$$;
 
+-- especievalidabusqueda en snib ya es el binomio (ver snib_nombre_functions.sql),
+-- así que cada especie aparece una sola vez aunque tenga registros de varias
+-- subespecies. El subgénero se toma de sus registros (max: casi siempre hay
+-- uno solo; si el SNIB trae dos, se queda uno).
 INSERT INTO sp_snib (
     reinovalido, phylumdivisionvalido, clasevalida, ordenvalido,
-    familiavalida, generovalido, especievalidabusqueda
+    familiavalida, generovalido, especievalidabusqueda, subgenero
 )
-SELECT DISTINCT
+SELECT
     COALESCE(reinovalido,''),
     COALESCE(phylumdivisionvalido,''),
     COALESCE(clasevalida,''),
     COALESCE(ordenvalido,''),
     COALESCE(familiavalida,''),
     COALESCE(generovalido,''),
-    COALESCE(especievalidabusqueda,'')
+    COALESCE(especievalidabusqueda,''),
+    COALESCE(max(NULLIF(subgenerovalido,'')),'')
 FROM snib
+GROUP BY 1, 2, 3, 4, 5, 6, 7
 ON CONFLICT ON CONSTRAINT uq_sp_snib_tax DO NOTHING;
 
 UPDATE sp_snib SET validadoterceros = 1 WHERE validadoterceros IS NULL;
 
+-- epíteto = binomio sin el género (en híbridos queda 'x epiteto');
+-- nombreinfra queda vacío porque sp_snib ya no tiene filas por subespecie.
 UPDATE sp_snib
 SET
-  especieepiteto = CASE WHEN left(split_part(especievalidabusqueda,' ',2),1)='('
-      THEN split_part(especievalidabusqueda,' ',3) ELSE split_part(especievalidabusqueda,' ',2) END,
-  subgenero = CASE WHEN left(split_part(especievalidabusqueda,' ',2),1)='('
-      THEN rtrim(ltrim(split_part(especievalidabusqueda,' ',2),'('),')') ELSE '' END,
-  nombreinfra = CASE
-      WHEN split_part(especievalidabusqueda,' ',3)<>'' AND left(split_part(especievalidabusqueda,' ',2),1)<>'('
-          THEN split_part(especievalidabusqueda,' ',3)
-      WHEN split_part(especievalidabusqueda,' ',4)<>'' AND left(split_part(especievalidabusqueda,' ',2),1)='('
-          THEN split_part(especievalidabusqueda,' ',4)
-      ELSE '' END
+  especieepiteto = CASE
+      WHEN especievalidabusqueda LIKE 'x %' OR especievalidabusqueda LIKE '× %'
+          THEN btrim(substring(especievalidabusqueda FROM '^\S+\s+\S+\s+(.*)$'))
+      ELSE COALESCE(btrim(substring(especievalidabusqueda FROM '^\S+\s+(.*)$')), '') END,
+  subgenero = COALESCE(subgenero, ''),
+  nombreinfra = ''
 WHERE especieepiteto IS NULL OR subgenero IS NULL OR nombreinfra IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_sp_snib_spid ON sp_snib(spid);

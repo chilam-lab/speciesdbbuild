@@ -30,13 +30,19 @@ stored_procedures_folder = str(BASE_DIR / 'sql' / 'stored_procedures')
 stored_validation_folder = str(BASE_DIR / 'sql' / 'stored_validation')
 
 create_snib_table          = './sql/create_snib_table.sql'
+snib_nombre_functions      = './sql/snib_nombre_functions.sql'
 create_sp_snib_table       = './sql/create_sp_snib_table.sql'
 
 # columns_file               = './data/columns.txt'
-columns_file               = './data/columns_marzo26.txt'
+# Lista de columnas del CSV a cargar (una por línea). SNIB_COLUMNS_FILE permite
+# cambiarla sin tocar el código; la descarga de dic/2026 usa columns_dic26.txt.
+columns_file               = os.getenv('SNIB_COLUMNS_FILE', './data/columns_marzo26.txt')
 
 # ruta_archivo               = '/mnt/fastdata/SNIBEjemplares_20241217_103551.csv' 
 ruta_archivo               = '../data/SNIBEjemplares_20260310_103629.csv' 
+# SNIB_CSV: ruta al CSV (o al .zip con un solo CSV; pandas lo descomprime al vuelo).
+# Relativa a ./data, porque el script hace chdir a esa carpeta antes de leerlo.
+ruta_archivo               = os.getenv('SNIB_CSV', ruta_archivo)
 
 # ruta_archivo               = '../data/SNIBEjemplares_20241217_103551.csv' 
 # ruta_archivo               = '../data/test_data.csv' 
@@ -87,19 +93,25 @@ try:
     conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
     cur = conn.cursor()
 
-    # cur.execute(create_extensions_sql)
-    # logger.info('create_extensions_sql')
+    # INIT_DB=1 solo para una base nueva y vacia: extensiones, aoi (con sus
+    # geometrias) y la tabla informaciongeoportal. En una base existente se
+    # omite para no duplicar los registros de aoi.
+    if os.getenv('INIT_DB', '0') == '1':
+        cur.execute(create_extensions_sql)
+        logger.info('create_extensions_sql')
 
-    # cur.execute(create_aoi_table_sql)
-    # logger.info('create_aoi_table_sql')
+        cur.execute("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename = 'aoi'")
+        aoi_existe = cur.fetchone()[0] > 0
+        cur.execute(create_aoi_table_sql)
+        logger.info('create_aoi_table_sql')
+        if not aoi_existe:
+            cur.execute(geom_aoi_data_sql)
+            logger.info('geom_aoi_data_sql')
 
-    # cur.execute(geom_aoi_data_sql)
-    # logger.info('geom_aoi_data_sql')
-
-    # # Creando tabla geoportal
-    # create_geoportal_table_sql = get_sql(create_geoportal_table)
-    # cur.execute(create_geoportal_table_sql)
-    # logger.info('Tabla geoportal creada')
+        # Creando tabla geoportal
+        create_geoportal_table_sql = get_sql(create_geoportal_table)
+        cur.execute(create_geoportal_table_sql)
+        logger.info('Tabla geoportal creada')
 
     cur.close()
     conn.close()
@@ -275,6 +287,7 @@ try:
 
     # descomentar si se ha borrado la tabla de snib
     logger.info('Creando/ajustando estructura snib')
+    cur.execute(get_sql(snib_nombre_functions))
     cur.execute(create_snib_table_sql)
     conn.commit()
 
@@ -296,10 +309,10 @@ try:
       ejemplarfosil, proyecto, formadecitar, licenciauso, urlproyecto, urlorigen, obsusoinfo, "version", idestadomapa,
       idmunicipiomapa, comentarioscat, comentarioscatvalido, homonimosgenero, homonimosespecie, homonimosinfraespecie,
       homonimosgenerocatvalido, homonimosespeciecatvalido, homonimosinfraespeciecatvalido, categoriataxonomica,
-      categoriainfraespecievalida
+      categoriainfraespecievalida, especievalida, subgenerovalido, infraespecievalida
     )
     SELECT
-      familiavalida, generovalido, especievalida as especievalidabusqueda, longitud, latitud, estadomapa, municipiomapa, localidad,
+      familiavalida, generovalido, n.binomio as especievalidabusqueda, longitud, latitud, estadomapa, municipiomapa, localidad,
       fechacolecta, anp, formadecrecimiento, fuente, urlejemplar, idejemplar, ultimafechaactualizacion, idnombrecatvalido,
       idnombrecat, reino, phylumdivision, clase, orden, familia, genero, especie, autor, estatustax, reftax, taxonvalidado,
       reinovalido, phylumdivisionvalido, clasevalida, ordenvalido, autorvalido, nombrecomun, ambiente, region, datum,
@@ -308,8 +321,9 @@ try:
       ejemplarfosil, proyecto, formadecitar, licenciauso, urlproyecto, urlorigen, obsusoinfo, "version", idestadomapa,
       idmunicipiomapa, comentarioscat, comentarioscatvalido, homonimosgenero, homonimosespecie, homonimosinfraespecie,
       homonimosgenerocatvalido, homonimosespeciecatvalido, homonimosinfraespeciecatvalido, categoriataxonomica,
-      categoriainfraespecievalida
+      categoriainfraespecievalida, especievalida, n.subgenero, n.infra
     FROM informaciongeoportal
+    CROSS JOIN LATERAL snib_split_nombre(especievalida) n
     WHERE idejemplar = ANY(%s)
     ON CONFLICT (idejemplar) DO NOTHING;
     """

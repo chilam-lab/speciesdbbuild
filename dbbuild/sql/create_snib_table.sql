@@ -18,6 +18,11 @@ WHERE 1=0;
 ALTER TABLE snib ADD COLUMN IF NOT EXISTS the_geom geometry(POINT,4326);
 ALTER TABLE snib ADD COLUMN IF NOT EXISTS spid integer;
 ALTER TABLE snib ADD COLUMN IF NOT EXISTS gid integer;
+-- especievalidabusqueda guarda solo el binomio; el resto de especievalida
+-- (subgénero e infraespecie) va en estas columnas. Ver snib_nombre_functions.sql.
+ALTER TABLE snib ADD COLUMN IF NOT EXISTS especievalida text;
+ALTER TABLE snib ADD COLUMN IF NOT EXISTS subgenerovalido text;
+ALTER TABLE snib ADD COLUMN IF NOT EXISTS infraespecievalida text;
 
 DO $$
 BEGIN
