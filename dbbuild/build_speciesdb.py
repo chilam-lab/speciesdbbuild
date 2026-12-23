@@ -158,7 +158,12 @@ try:
   # columns_to_cast = ['\"latitud\"', '\"longitud\"', '\"altitudmapa\"', '\"incertidumbreXY\"'] 
   columns_to_cast = ['latitud', 'longitud', 'altitudmapa', 'incertidumbreXY']
   
-  for i, chunk in enumerate(pd.read_csv(
+  # SKIP_OCC_LOAD=1 para reanudar un build cuya carga de informaciongeoportal
+  # ya termino: evita volver a leer todo el CSV solo para saltar chunks.
+  skip_occ_load = os.getenv('SKIP_OCC_LOAD', '0') == '1'
+  if skip_occ_load:
+    logger.info('SKIP_OCC_LOAD=1: se omite la carga de informaciongeoportal')
+  reader = iter(()) if skip_occ_load else pd.read_csv(
     ruta_archivo,
     chunksize=chunk_size,
     sep=',',
@@ -166,7 +171,8 @@ try:
     usecols=columns,
     dtype=str,
     low_memory=False
-)):
+  )
+  for i, chunk in enumerate(reader):
     if i < start_chunk:
         continue
 
@@ -288,7 +294,12 @@ try:
     # descomentar si se ha borrado la tabla de snib
     logger.info('Creando/ajustando estructura snib')
     cur.execute(get_sql(snib_nombre_functions))
-    cur.execute(create_snib_table_sql)
+    # Con SKIP_SNIB_POST=1 la tabla snib ya esta completa: sus ALTER COLUMN TYPE
+    # reconstruirian cada indice de snib aunque el tipo ya sea text.
+    if os.getenv('SKIP_SNIB_POST', '0') == '1':
+        logger.info('SKIP_SNIB_POST=1: se omite create_snib_table.sql (snib ya existe)')
+    else:
+        cur.execute(create_snib_table_sql)
     conn.commit()
 
 
@@ -355,13 +366,22 @@ try:
 
     logger.info(f'Finalizó carga por lotes SNIB. insertados_total={total_inserted}')
 
-    logger.info('Post-proceso SNIB (normalización, geom, índices)')
-    cur.execute(post_snib_load_sql)
-    conn.commit()
+    # SKIP_SNIB_POST=1 para reanudar cuando post_snib_load.sql ya corrio:
+    # repetirlo reescribe toda la tabla snib (horas y espacio en disco).
+    if os.getenv('SKIP_SNIB_POST', '0') == '1':
+        logger.info('SKIP_SNIB_POST=1: se omite el post-proceso de snib')
+    else:
+        logger.info('Post-proceso SNIB (normalización, geom, índices)')
+        cur.execute(post_snib_load_sql)
+        conn.commit()
 
 
     logger.info('Creando/actualizando tabla sp_snib')
     cur.execute(create_sp_snib_table_sql)
+    # update_snib_spid_batch.sql marca cells_dirty/cells_* en sp_snib, asi que
+    # esas columnas deben existir antes del loop de spid (en una BD nueva aun
+    # no las ha creado el paso de precalculo de celdas).
+    cur.execute(get_sql(add_sp_snib_cells_columns_sql))
     conn.commit()
 
     logger.info('Creando índice de apoyo para snib.spid')
@@ -412,7 +432,7 @@ except Exception as err:
     line_num = traceback.tb_lineno
     print("\nERROR:", err, "on line number:", line_num)
     print("traceback:", traceback, "-- type:", err_type)
-    sys.exit()
+    sys.exit(1)
 finally:
     if cur:
         cur.close()
@@ -548,7 +568,7 @@ except Exception as err:
     line_num = traceback.tb_lineno
     print("\nERROR:", err, "on line number:", line_num)
     print("traceback:", traceback, "-- type:", err_type)
-    sys.exit()
+    sys.exit(1)
 
 
 
@@ -605,4 +625,4 @@ try:
 
 except Exception as e:
     logger.error('No se pudo crear/actualizar data_source_info: {0}'.format(str(e)))
-    sys.exit()
+    sys.exit(1)
