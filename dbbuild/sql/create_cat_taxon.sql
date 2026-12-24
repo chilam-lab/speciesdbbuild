@@ -71,13 +71,15 @@ BEGIN
     PRIMARY KEY (table_view_name, region_id)
   ) ON COMMIT DROP;
 
+  -- Solo region 1 (México): el SNIB tiene unos cuantos registros en EE.UU. y
+  -- Canadá, y con uno solo la fuente aparecería disponible para esas mallas.
   SELECT count(*)
   INTO total_targets
   FROM (
     SELECT DISTINCT table_view_name, region_id
     FROM mesh_fdw.cat_grid
     WHERE table_view_name IS NOT NULL
-      AND region_id IS NOT NULL
+      AND region_id = 1
   ) q;
 
   RAISE NOTICE '[available_grids] Inicio. combinaciones (vista,region)=%', total_targets;
@@ -86,7 +88,7 @@ BEGIN
     SELECT DISTINCT table_view_name, region_id
     FROM mesh_fdw.cat_grid
     WHERE table_view_name IS NOT NULL
-      AND region_id IS NOT NULL
+      AND region_id = 1
     ORDER BY table_view_name, region_id
   LOOP
     i := i + 1;
